@@ -1,8 +1,8 @@
 # Plan
 
 1. **Image pipeline** (first version done): find the page, flatten it, remove the paper, crop.
-2. **3D sketchbook** (in progress): pages that bend as they turn; arrow keys, click and swipe.
-3. **Connect them**: upload, edit, then see the drawing in the book, all running locally.
+2. **3D sketchbook** (first version done): pages that bend as they turn; arrow keys, click and swipe.
+3. **Connect them** (in progress: upload, corner dragging and quarter turns work; Adjust and Cleanup are next): upload, edit, then see the drawing in the book, all running locally.
    The editor works like iOS Photos: live preview on the page's paper, hold to see the original,
    undo, reset, and settings saved so every edit can be changed later. Three tabs:
    - **Adjust**: exposure, contrast, saturation and warmth first; then brightness, highlights,

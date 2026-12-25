@@ -13,13 +13,16 @@ function Book({ drawings, position }: { drawings: Drawing[]; position: number })
   const invalidate = useThree((state) => state.invalidate);
   const holder = useRef<THREE.Group>(null);
   const book = useRef<BookModel | null>(null);
+  const turns = useRef<number[]>([]); // kept when the drawings change, so the book stays open
+  const moving = useRef(false);
 
   useEffect(() => {
-    const model = new BookModel(drawings, invalidate);
+    const model = new BookModel(drawings, invalidate, turns.current);
     const parent = holder.current;
     book.current = model;
     parent?.add(model.group);
     return () => {
+      turns.current = model.turns;
       parent?.remove(model.group);
       model.dispose();
     };
@@ -31,9 +34,12 @@ function Book({ drawings, position }: { drawings: Drawing[]; position: number })
   }, [drawings, position, invalidate]);
 
   useFrame((_, delta) => {
-    // After an idle spell the first delta is huge; cap it so pages don't jump.
+    // After an idle spell the first delta covers the whole spell, so ignore it. Later ones are
+    // capped generously: a slow computer should drop frames, not flip in slow motion.
+    const dt = moving.current ? Math.min(delta, 0.1) : 1 / 60;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (book.current?.step(still ? 100 : Math.min(delta, 1 / 30))) invalidate();
+    moving.current = book.current?.step(still ? 100 : dt) ?? false;
+    if (moving.current) invalidate();
   });
 
   return <group ref={holder} />;
@@ -46,11 +52,11 @@ function Framing() {
   const invalidate = useThree((state) => state.invalidate);
   useEffect(() => {
     const half = Math.tan((camera.fov * Math.PI) / 360);
-    const forHeight = (PAGE_H + 0.9) / 2 / half;
+    const forHeight = (PAGE_H + 1.5) / 2 / half;
     const forWidth = (PAGE_W + COVER_LIP + 0.6) / half / (width / height);
     const distance = Math.max(forHeight, forWidth);
     camera.position.set(0, -distance * 0.3, distance * 0.955);
-    camera.lookAt(0, -0.08, 0);
+    camera.lookAt(0, 0.1, 0);
     invalidate();
   }, [camera, width, height, invalidate]);
   return null;

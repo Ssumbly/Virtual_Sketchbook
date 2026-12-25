@@ -99,14 +99,28 @@ def test_heic_is_supported():
 
 
 def test_api_round_trip():
-    files = {"photo": ("a.jpg", jpeg(FAKES["color_even"].photo), "image/jpeg")}
-    found = client.post("/detect", files=files).json()
-    assert found["found"]
+    photo = FAKES["color_even"].photo
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    sideways = jpeg(np.rot90(photo), exif=exif)  # stored on its side, as phones do
+    ready = client.post("/prepare", files={"photo": ("a.jpg", sideways, "image/jpeg")})
+    assert Image.open(io.BytesIO(ready.content)).size == photo.shape[1::-1]
+    found = json.loads(ready.headers["X-Drawing-Info"])
+    assert found["status"] == "found"
+    assert np.abs(np.array(found["corners"]) - FAKES["color_even"].corners).max() < 0.012
+
+    files = {"photo": ("a.jpg", ready.content, "image/jpeg")}
     reply = client.post("/process", files=files, data={"corners": json.dumps(found["corners"])})
     assert reply.status_code == 200
     info = json.loads(reply.headers["X-Drawing-Info"])
     img = Image.open(io.BytesIO(reply.content))
     assert img.mode == "RGBA" and img.size == (info["width"], info["height"])
+
+
+def test_api_offers_full_photo_when_no_page_is_found():
+    files = {"photo": ("a.jpg", jpeg(FAKES["close_up"].photo), "image/jpeg")}
+    info = json.loads(client.post("/prepare", files=files).headers["X-Drawing-Info"])
+    assert info == {"status": "not_found", "corners": [[0, 0], [1, 0], [1, 1], [0, 1]]}
 
 
 @pytest.mark.parametrize(
@@ -118,4 +132,4 @@ def test_api_rejects_bad_corners(corners):
 
 
 def test_api_rejects_non_images():
-    assert client.post("/detect", files={"photo": ("a.jpg", b"hello")}).status_code == 422
+    assert client.post("/prepare", files={"photo": ("a.jpg", b"hello")}).status_code == 422

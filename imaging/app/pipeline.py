@@ -478,3 +478,10 @@ def encode_png(rgba: np.ndarray) -> bytes:
     if not ok:
         raise RuntimeError("PNG encoding failed")
     return buf.tobytes()
+
+
+def encode_jpeg(rgb: np.ndarray) -> bytes:
+    buf = io.BytesIO()
+    # High quality with full color detail: the cut-out is made from this copy.
+    Image.fromarray(rgb).save(buf, "JPEG", quality=95, subsampling=0)
+    return buf.getvalue()

@@ -72,7 +72,48 @@ test("rapid presses and reversals settle, with leaves always in order", () => {
   assert.equal(book.stepTurns(turns, 5, 1 / 60), false);
 });
 
+/** True if two leaves cross anywhere along their length. */
+function crossing(a: Float32Array, b: Float32Array): boolean {
+  const side = (px: number, pz: number, i: number, c: Float32Array) =>
+    (c[i + 2] - c[i]) * (pz - c[i + 1]) - (c[i + 3] - c[i + 1]) * (px - c[i]);
+  for (let i = 0; i < a.length - 2; i += 2)
+    for (let j = 0; j < b.length - 2; j += 2)
+      if (
+        side(a[i], a[i + 1], j, b) * side(a[i + 2], a[i + 3], j, b) < 0 &&
+        side(b[j], b[j + 1], i, a) * side(b[j + 2], b[j + 3], i, a) < 0
+      )
+        return true;
+  return false;
+}
+
+test("leaves never cut through each other mid-flip", () => {
+  const crossed = new Set<string>();
+  for (const [from, to] of [[0, 4], [4, 0], [3, 4], [4, 3], [0, LEAVES], [LEAVES, 0], [7, LEAVES], [LEAVES, 7]]) {
+    const turns = at(from);
+    for (let frame = 0; book.stepTurns(turns, to, 1 / 60); frame++) {
+      const curves = turns.map((_, i) => curve(i, turns));
+      for (let i = 0; i + 1 < LEAVES; i++)
+        if (crossing(curves[i], curves[i + 1])) crossed.add(`${from}->${to}: leaves ${i},${i + 1}`);
+    }
+  }
+  assert.deepEqual([...crossed], []);
+});
+
+test("adding pages mid-flip keeps the flip going, in order", () => {
+  const turns = at(0);
+  for (let i = 0; i < 40; i++) book.stepTurns(turns, 4, 1 / 60);
+  for (const leaves of [LEAVES, LEAVES + 3, LEAVES - 3]) {
+    const next = book.resizeTurns(turns, leaves);
+    assert.equal(next.length, leaves);
+    assert.deepEqual(next.slice(0, 4), turns.slice(0, 4));
+    for (let i = 1; i < leaves; i++) assert.ok(next[i - 1] >= next[i]);
+  }
+  assert.deepEqual(book.resizeTurns([], 3), [0, 0, 0]);
+});
+
 test("page numbers", () => {
+  for (let page = 1; page <= SHEETS * 2; page++)
+    assert.ok(book.visiblePages(book.positionOf(page), SHEETS).includes(page));
   assert.deepEqual(book.visiblePages(0, SHEETS), [null, null]);
   assert.deepEqual(book.visiblePages(1, SHEETS), [null, 1]);
   assert.deepEqual(book.visiblePages(2, SHEETS), [2, 3]);

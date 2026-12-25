@@ -6,7 +6,16 @@ import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
-from .pipeline import ImageError, detect_page, encode_png, load_image, process
+from .pipeline import (
+    FULL_FRAME,
+    SURE_CONFIDENCE,
+    ImageError,
+    detect_page,
+    encode_jpeg,
+    encode_png,
+    load_image,
+    process,
+)
 
 MAX_UPLOAD = 25 * 1024 * 1024
 
@@ -42,18 +51,20 @@ def health():
 
 
 # Plain `def`, so FastAPI runs the heavy work in threads and stays responsive.
-@app.post("/detect")
-def detect(photo: UploadFile = File()):
-    """Find the page corners, for the crop screen."""
+@app.post("/prepare")
+def prepare(photo: UploadFile = File()):
+    """Return the photo as an upright JPEG any browser can show (HEIC included), with the page
+    corners in the X-Drawing-Info header. Corners sent to /process refer to this JPEG."""
     img = _read(photo)
     found = detect_page(img)
-    return {
-        "width": img.shape[1],
-        "height": img.shape[0],
-        "corners": found.corners.tolist(),
-        "confidence": found.confidence,
-        "found": found.found,
-    }
+    if not found.found:
+        status = "not_found"
+    else:
+        status = "found" if found.confidence >= SURE_CONFIDENCE else "check"
+    info = {"status": status, "corners": (found.corners if found.found else FULL_FRAME).tolist()}
+    return Response(
+        encode_jpeg(img), media_type="image/jpeg", headers={"X-Drawing-Info": json.dumps(info)}
+    )
 
 
 @app.post("/process")

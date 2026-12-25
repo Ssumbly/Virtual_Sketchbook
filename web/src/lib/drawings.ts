@@ -1,4 +1,6 @@
 export interface Drawing {
+  /** Set for drawings added here; demo pages have none. */
+  id?: string;
   title: string;
   /** Transparent cut-out from the imaging service. */
   src: string;

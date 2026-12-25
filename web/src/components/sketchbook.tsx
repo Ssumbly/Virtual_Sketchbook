@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { visiblePages } from "@/lib/book-math";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { positionOf, visiblePages } from "@/lib/book-math";
 import { sheetsFor } from "@/lib/book-model";
 import type { Drawing } from "@/lib/drawings";
+import { loadDrawings, removeDrawing, type SavedDrawing, saveDrawing } from "@/lib/saved-drawings";
+import AddDrawing from "./add-drawing";
 import BookScene from "./book-scene";
 
 const SWIPE = 40; // pixels
@@ -18,7 +20,18 @@ function describe(position: number, sheets: number, drawings: Drawing[]) {
   };
 }
 
-export default function Sketchbook({ drawings }: { drawings: Drawing[] }) {
+const toDrawing = ({ id, title, image }: SavedDrawing): Drawing => ({
+  id,
+  title,
+  src: URL.createObjectURL(image),
+});
+
+export default function Sketchbook({ demo }: { demo: Drawing[] }) {
+  const [added, setAdded] = useState<Drawing[]>([]);
+  const drawings = useMemo(() => [...demo, ...added], [demo, added]);
+  const [queue, setQueue] = useState<File[]>([]);
+  const [queued, setQueued] = useState(0);
+  const picker = useRef<HTMLInputElement>(null);
   const sheets = sheetsFor(drawings.length);
   const last = sheets + 2;
   const [position, setPosition] = useState(0);
@@ -28,7 +41,55 @@ export default function Sketchbook({ drawings }: { drawings: Drawing[] }) {
   );
 
   useEffect(() => {
+    let current = true;
+    loadDrawings().then(
+      (saved) => current && setAdded(saved.map(toDrawing)),
+      (error) => console.error("Couldn't load saved drawings", error),
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  const start = useCallback((files: Iterable<File>) => {
+    // Some systems report no type at all for HEIC, so go by name as well.
+    const photos = [...files].filter((f) => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name));
+    setQueue(photos);
+    setQueued(photos.length);
+  }, []);
+
+  useEffect(() => {
+    // Without these, a photo dropped a little off target would replace the whole site.
+    const over = (event: DragEvent) => event.preventDefault();
+    const drop = (event: DragEvent) => {
+      event.preventDefault();
+      if (!document.querySelector("dialog[open]")) start(event.dataTransfer?.files ?? []);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
+  }, [start]);
+
+  const save = async (drawing: SavedDrawing) => {
+    await saveDrawing(drawing);
+    setAdded([...added, toDrawing(drawing)]);
+    setPosition(positionOf(drawings.length + 1));
+    setQueue(queue.slice(1));
+  };
+
+  const remove = async (drawing: Drawing) => {
+    if (!window.confirm(`Remove “${drawing.title}” from your sketchbook? This can't be undone.`)) return;
+    await removeDrawing(drawing.id!);
+    setAdded(added.filter(({ id }) => id !== drawing.id));
+    setPosition((p) => Math.min(p, positionOf(Math.max(1, drawings.length - 1))));
+  };
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if ((event.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
       if (event.key === "ArrowRight") turn(1);
@@ -58,13 +119,38 @@ export default function Sketchbook({ drawings }: { drawings: Drawing[] }) {
   };
 
   const { where, what } = describe(position, sheets, drawings);
+  const removable = visiblePages(position, sheets).flatMap((page) => {
+    const drawing = page ? drawings[page - 1] : undefined;
+    return drawing?.id ? [drawing] : [];
+  });
   const button =
     "grid size-11 place-items-center rounded-full text-2xl hover:bg-black/10 disabled:opacity-30 " +
     "disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2";
 
   return (
-    <main className="flex h-dvh flex-col">
-      <h1 className="sr-only">Virtual Sketchbook</h1>
+    <main className="relative flex h-dvh flex-col">
+      {/* Floats over the scene, so a turning page passes behind it instead of being cut off. */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-4 px-5 pt-4">
+        <h1 className="text-lg font-medium">Virtual Sketchbook</h1>
+        <button
+          type="button"
+          onClick={() => picker.current?.click()}
+          className="pointer-events-auto rounded-full bg-[#17211c] px-5 py-2.5 font-medium text-[#f6efdf] hover:bg-[#26382f] focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          Add drawings
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*,.heic,.heif"
+          multiple
+          hidden
+          onChange={(event) => {
+            start(event.target.files ?? []);
+            event.target.value = ""; // so the same photo can be picked again
+          }}
+        />
+      </header>
       <div
         className="min-h-0 flex-1 cursor-pointer touch-pan-y select-none"
         onPointerDown={(e) => {
@@ -75,7 +161,7 @@ export default function Sketchbook({ drawings }: { drawings: Drawing[] }) {
       >
         <BookScene drawings={drawings} position={position} />
       </div>
-      <nav aria-label="Pages" className="flex items-center justify-center gap-4 px-4 pt-1 pb-5">
+      <nav aria-label="Pages" className="flex items-center justify-center gap-4 px-4 pt-1 pb-1">
         <button type="button" className={button} aria-label="Previous page" disabled={position === 0} onClick={() => turn(-1)}>
           ←
         </button>
@@ -87,6 +173,23 @@ export default function Sketchbook({ drawings }: { drawings: Drawing[] }) {
           →
         </button>
       </nav>
+      <div className="flex min-h-9 justify-center gap-4 pb-3 text-sm">
+        {removable.map((drawing) => (
+          <button key={drawing.id} type="button" className="underline underline-offset-4" onClick={() => remove(drawing)}>
+            Remove {drawing.title}
+          </button>
+        ))}
+      </div>
+      {queue.length > 0 && (
+        <AddDrawing
+          key={queued - queue.length}
+          file={queue[0]}
+          progress={queued > 1 ? `${queued - queue.length + 1} of ${queued}` : ""}
+          onSave={save}
+          more={queue.length > 1}
+          onClose={() => setQueue(queue.slice(1))}
+        />
+      )}
     </main>
   );
 }

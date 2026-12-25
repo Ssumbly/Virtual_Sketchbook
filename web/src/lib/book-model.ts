@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {
-  centerShift, COVER_LIP, COVER_T, leafCurve, PAGE_H, SEGMENTS, SHEET_T, spineAt, spineWidth, stepTurns,
+  bindingShade, centerShift, COVER_LIP, COVER_T, leafCurve, PAGE_H, resizeTurns, SEGMENTS, SHEET_T, spineAt, spineWidth, stepTurns,
 } from "./book-math";
 import type { Drawing } from "./drawings";
 import { blankPage, coverArt, drawnPage } from "./page-art";
@@ -28,9 +28,11 @@ class Leaf {
     // bottom edge, top edge and outer edge, which need normals of their own.
     const count = COLS * 8 + 4;
     const uv = new Float32Array(count * 2);
+    const shade = new Float32Array(count * 3).fill(1); // read only by the paper
     for (let i = 0; i < COLS; i++) {
       const u = (i / SEGMENTS) ** (curved ? 1.6 : 1);
       [[u, 0], [u, 1], [1 - u, 0], [1 - u, 1]].forEach((p, row) => uv.set(p, (row * COLS + i) * 2));
+      for (let row = 0; row < 4; row++) shade.fill(bindingShade(u), (row * COLS + i) * 3, (row * COLS + i + 1) * 3);
     }
     const index: number[] = [];
     const strip = (a: number, b: number) => {
@@ -48,6 +50,7 @@ class Leaf {
     for (const name of ["position", "normal"])
       geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(count * 3), 3));
     geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geometry.setAttribute("color", new THREE.BufferAttribute(shade, 3));
     geometry.setIndex(index);
     geometry.addGroup(0, faces, 0);
     geometry.addGroup(faces, faces, 1);
@@ -101,19 +104,25 @@ class Leaf {
 export class BookModel {
   readonly group = new THREE.Group();
   readonly sheets: number;
-  private readonly turns: number[];
+  readonly turns: number[];
+  private position = 0;
   private readonly leaves: Leaf[];
   private readonly spine: THREE.Mesh;
   private readonly blank = blankPage();
   private readonly owned: { dispose(): void }[] = [this.blank];
   private readonly pages = new Map<number, THREE.Texture | "loading">();
-  private position = 0;
   private disposed = false;
 
   /** `onChange` is called when something loads and the scene should be drawn again. */
-  constructor(private readonly drawings: Drawing[], private readonly onChange: () => void) {
+  constructor(
+    private readonly drawings: Drawing[],
+    private readonly onChange: () => void,
+    /** Turns of the book this one replaces, so an open book stays open. */
+    from: number[] = [],
+  ) {
     this.sheets = sheetsFor(drawings.length);
-    this.turns = new Array(this.sheets + 2).fill(0);
+    this.turns = resizeTurns(from, this.sheets + 2);
+    this.position = this.turns.filter((turn) => turn > 0.5).length;
 
     const cloth = this.material({ map: this.own(coverArt(COVER, null)), roughness: 0.85 });
     const label = this.material({ map: this.own(coverArt(COVER, "Sketchbook")), roughness: 0.85 });
@@ -123,7 +132,7 @@ export class BookModel {
     this.leaves = this.turns.map((_, i) => {
       if (i === 0) return new Leaf(coverH, COVER_T, [label, lining, cloth], false);
       if (i === this.sheets + 1) return new Leaf(coverH, COVER_T, [lining, cloth, cloth], false);
-      const faces = [0, 1].map(() => this.material({ map: this.blank }));
+      const faces = [0, 1].map(() => this.material({ map: this.blank, vertexColors: true }));
       return new Leaf(PAGE_H, SHEET_T, [...faces, edge], true);
     });
     this.leaves.forEach((leaf) => this.own(leaf.mesh.geometry));

@@ -42,6 +42,18 @@ export function stepTurns(turns: number[], position: number, dt: number): boolea
   return turns.some((t, i) => t !== before[i]);
 }
 
+/** Carry a half-finished flip over to a book with a different number of leaves. */
+export function resizeTurns(turns: number[], leaves: number): number[] {
+  if (!turns.length) return new Array(leaves).fill(0);
+  const backCover = turns[turns.length - 1];
+  return Array.from({ length: leaves }, (_, i) =>
+    i === leaves - 1 ? backCover : i < turns.length - 1 ? turns[i] : backCover,
+  );
+}
+
+/** Brightness of a page at a distance from the spine (0 to 1): light falls off into the binding. */
+export const bindingShade = (u: number) => 1 - 0.3 * Math.exp(-u / 0.035) - 0.16 * Math.exp(-u / 0.12);
+
 export interface Spine {
   angle: number;
   /** Hinge of the back cover and of the front cover, as [x, z]. */
@@ -49,10 +61,18 @@ export interface Spine {
   front: [number, number];
 }
 
+/** How far round a leaf is (0 to 1) at a distance `u` from the spine; the outer edge trails. */
+const bend = (turn: number, u: number) => ease(clamp01(turn * (1 + TIP_LAG) - TIP_LAG * u));
+
+// Covers are stiff, so one can't bend out of a page's way. The front cover keeps up with the
+// leading part of the pages behind it, and the back cover waits for their trailing edge.
+const frontCover = (turns: number[]) => bend(turns[0], 0);
+const backCover = (turns: number[]) => bend(turns[turns.length - 1], 1);
+
 /** The spine stands upright when the book is closed and lies flat when it is open. */
 export function spineAt(turns: number[]): Spine {
   const width = spineWidth(turns.length - 2);
-  const angle = (Math.PI / 2) * (1 + ease(turns[0]) + ease(turns[turns.length - 1]));
+  const angle = (Math.PI / 2) * (1 + frontCover(turns) + backCover(turns));
   const x = (Math.cos(angle) * width) / 2;
   const z = (Math.sin(angle) * width) / 2;
   const lift = Math.abs(z);
@@ -61,7 +81,7 @@ export function spineAt(turns: number[]): Spine {
 
 /** Slide the book sideways so that it is centered when closed as well as open. */
 export const centerShift = (turns: number[]) =>
-  (PAGE_W / 2) * (ease(turns[turns.length - 1]) - (1 - ease(turns[0])));
+  (PAGE_W / 2) * (backCover(turns) - (1 - frontCover(turns)));
 
 /** Points along a leaf from spine to outer edge, as [x0, z0, x1, z1, ...]. */
 export function leafCurve(index: number, turns: number[], out: Float32Array): Float32Array {
@@ -71,7 +91,7 @@ export function leafCurve(index: number, turns: number[], out: Float32Array): Fl
 
   if (index === 0 || index === turns.length - 1) {
     const [x, z] = index === 0 ? spine.front : spine.back;
-    const angle = Math.PI * ease(turn);
+    const angle = Math.PI * (index === 0 ? frontCover(turns) : backCover(turns));
     for (let i = 0; i <= SEGMENTS; i++) {
       const s = (i / SEGMENTS) * (PAGE_W + COVER_LIP);
       out[i * 2] = x + Math.cos(angle) * s;
@@ -97,7 +117,7 @@ export function leafCurve(index: number, turns: number[], out: Float32Array): Fl
   for (let i = 1; i <= SEGMENTS; i++) {
     const u = (i / SEGMENTS) ** 1.6; // more points near the spine, where it curves most
     const middle = (u + previous) / 2;
-    const angle = Math.PI * ease(clamp01(turn * (1 + TIP_LAG) - TIP_LAG * middle));
+    const angle = Math.PI * bend(turn, middle);
     x += Math.cos(angle) * (u - previous) * PAGE_W;
     z += Math.sin(angle) * (u - previous) * PAGE_W;
     out[i * 2] = x;
@@ -106,6 +126,9 @@ export function leafCurve(index: number, turns: number[], out: Float32Array): Fl
   }
   return out;
 }
+
+/** The position that shows a page. Page numbers start at 1. */
+export const positionOf = (page: number) => Math.floor(page / 2) + 1;
 
 /** What a reader sees with `position` leaves turned. Page numbers start at 1; null is a cover. */
 export function visiblePages(position: number, sheets: number): [number | null, number | null] {
