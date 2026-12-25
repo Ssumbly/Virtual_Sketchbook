@@ -1,3 +1,4 @@
+import type { Adjustments } from "./adjust";
 import type { Corners } from "./crop";
 
 // Drawings are kept in this browser (IndexedDB) until accounts and storage exist.
@@ -5,11 +6,15 @@ import type { Corners } from "./crop";
 export interface SavedDrawing {
   id: string;
   title: string;
+  /** The finished page. */
   image: Blob;
-  /** The original and how it was cropped, so it can be edited again later. */
+  /** The original and every edit made to it, so all of them can be changed later. */
   photo: Blob;
   corners: Corners;
   turns: number;
+  /** Before rotating and adjusting. Missing, like `adjust`, on drawings from before Adjust. */
+  cutout?: Blob;
+  adjust?: Adjustments;
   addedAt: number;
 }
 

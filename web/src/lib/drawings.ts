@@ -1,9 +1,11 @@
+import type { SavedDrawing } from "./saved-drawings";
+
 export interface Drawing {
-  /** Set for drawings added here; demo pages have none. */
-  id?: string;
   title: string;
   /** Transparent cut-out from the imaging service. */
   src: string;
+  /** Set for drawings added here; demo pages have none. */
+  saved?: SavedDrawing;
 }
 
 /** Local demo pages (web/public/drawings is ignored by git). Replaced by saved books later. */

@@ -52,8 +52,8 @@ export async function cutOut(photo: Blob, corners: Corners, signal: AbortSignal)
 
 const MAX_SIDE = 1800; // plenty for a page in the book
 
-/** Turn the drawing by quarter turns and shrink it for the book. */
-export async function finish(image: Blob, turns: number): Promise<Blob> {
+/** Shrink a drawing to the size the book needs, and turn it by quarter turns. */
+export async function finish(image: Blob | HTMLCanvasElement, turns = 0): Promise<Blob> {
   const bitmap = await createImageBitmap(image);
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
   const [w, h] = [Math.round(bitmap.width * scale), Math.round(bitmap.height * scale)];
@@ -66,6 +66,6 @@ export async function finish(image: Blob, turns: number): Promise<Blob> {
   ctx.drawImage(bitmap, -w / 2, -h / 2, w, h);
   bitmap.close();
   return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Encoding failed"))), "image/webp", 0.9),
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Encoding failed"))), "image/webp", 0.93),
   );
 }

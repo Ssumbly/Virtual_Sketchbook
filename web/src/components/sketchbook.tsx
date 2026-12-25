@@ -5,8 +5,8 @@ import { positionOf, visiblePages } from "@/lib/book-math";
 import { sheetsFor } from "@/lib/book-model";
 import type { Drawing } from "@/lib/drawings";
 import { loadDrawings, removeDrawing, type SavedDrawing, saveDrawing } from "@/lib/saved-drawings";
-import AddDrawing from "./add-drawing";
 import BookScene from "./book-scene";
+import DrawingEditor from "./drawing-editor";
 
 const SWIPE = 40; // pixels
 
@@ -20,10 +20,10 @@ function describe(position: number, sheets: number, drawings: Drawing[]) {
   };
 }
 
-const toDrawing = ({ id, title, image }: SavedDrawing): Drawing => ({
-  id,
-  title,
-  src: URL.createObjectURL(image),
+const toDrawing = (saved: SavedDrawing): Drawing => ({
+  title: saved.title,
+  src: URL.createObjectURL(saved.image),
+  saved,
 });
 
 export default function Sketchbook({ demo }: { demo: Drawing[] }) {
@@ -31,6 +31,7 @@ export default function Sketchbook({ demo }: { demo: Drawing[] }) {
   const drawings = useMemo(() => [...demo, ...added], [demo, added]);
   const [queue, setQueue] = useState<File[]>([]);
   const [queued, setQueued] = useState(0);
+  const [editing, setEditing] = useState<SavedDrawing | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const sheets = sheetsFor(drawings.length);
   const last = sheets + 2;
@@ -80,10 +81,16 @@ export default function Sketchbook({ demo }: { demo: Drawing[] }) {
     setQueue(queue.slice(1));
   };
 
+  const update = async (drawing: SavedDrawing) => {
+    await saveDrawing(drawing);
+    setAdded(added.map((old) => (old.saved!.id === drawing.id ? toDrawing(drawing) : old)));
+    setEditing(null);
+  };
+
   const remove = async (drawing: Drawing) => {
     if (!window.confirm(`Remove “${drawing.title}” from your sketchbook? This can't be undone.`)) return;
-    await removeDrawing(drawing.id!);
-    setAdded(added.filter(({ id }) => id !== drawing.id));
+    await removeDrawing(drawing.saved!.id);
+    setAdded(added.filter((other) => other !== drawing));
     setPosition((p) => Math.min(p, positionOf(Math.max(1, drawings.length - 1))));
   };
 
@@ -119,9 +126,9 @@ export default function Sketchbook({ demo }: { demo: Drawing[] }) {
   };
 
   const { where, what } = describe(position, sheets, drawings);
-  const removable = visiblePages(position, sheets).flatMap((page) => {
+  const editable = visiblePages(position, sheets).flatMap((page) => {
     const drawing = page ? drawings[page - 1] : undefined;
-    return drawing?.id ? [drawing] : [];
+    return drawing?.saved ? [drawing] : [];
   });
   const button =
     "grid size-11 place-items-center rounded-full text-2xl hover:bg-black/10 disabled:opacity-30 " +
@@ -173,22 +180,30 @@ export default function Sketchbook({ demo }: { demo: Drawing[] }) {
           →
         </button>
       </nav>
-      <div className="flex min-h-9 justify-center gap-4 pb-3 text-sm">
-        {removable.map((drawing) => (
-          <button key={drawing.id} type="button" className="underline underline-offset-4" onClick={() => remove(drawing)}>
-            Remove {drawing.title}
-          </button>
+      <div className="flex min-h-9 flex-wrap justify-center gap-x-10 gap-y-2 px-4 pb-3 text-sm">
+        {editable.map((drawing) => (
+          <span key={drawing.saved!.id} className="flex gap-4">
+            <button type="button" className="underline underline-offset-4" onClick={() => setEditing(drawing.saved!)}>
+              Edit {drawing.title}
+            </button>
+            <button type="button" className="underline underline-offset-4" onClick={() => remove(drawing)}>
+              Remove<span className="sr-only"> {drawing.title}</span>
+            </button>
+          </span>
         ))}
       </div>
       {queue.length > 0 && (
-        <AddDrawing
+        <DrawingEditor
           key={queued - queue.length}
-          file={queue[0]}
+          source={queue[0]}
           progress={queued > 1 ? `${queued - queue.length + 1} of ${queued}` : ""}
           onSave={save}
           more={queue.length > 1}
           onClose={() => setQueue(queue.slice(1))}
         />
+      )}
+      {editing && (
+        <DrawingEditor key={editing.id} source={editing} onSave={update} onClose={() => setEditing(null)} />
       )}
     </main>
   );
