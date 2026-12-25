@@ -1,0 +1,11 @@
+# Your photos stay on your computer
+samples/*
+!samples/.gitkeep
+
+.venv/
+__pycache__/
+.pytest_cache/
+.env*
+
+# Your drawings, shown in the local demo book
+web/public/drawings/

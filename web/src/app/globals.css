@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+:root {
+  --desk: #8b9a93; /* matches the desk in book-scene.tsx */
+  --ink: #17211c;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+}
+
+body {
+  background: var(--desk);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
