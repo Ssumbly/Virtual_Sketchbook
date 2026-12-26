@@ -5,12 +5,13 @@ import { type Adjustments, isAdjusted, render, SETTINGS, suggest, UNADJUSTED } f
 import { type CutOptions, DEFAULT_CUT, moveStrokes, type Stroke } from "@/lib/cleanup";
 import { type Corners, FULL_PHOTO, isUsable } from "@/lib/crop";
 import { cutOut, type CutOut, finish, ImagingError, prepare, type Prepared } from "@/lib/imaging";
-import type { SavedDrawing } from "@/lib/saved-drawings";
+import type { SavedDrawing } from "@/lib/library";
 import AdjustControls from "./adjust-controls";
 import AdjustedImage from "./adjusted-image";
 import BrushSurface from "./brush-surface";
 import CleanupControls, { type Brush } from "./cleanup-controls";
 import CornerPicker from "./corner-picker";
+import { main, quiet } from "./styles";
 
 const HINTS: Record<Prepared["status"], string> = {
   found: "Check that the corners match your page, and drag any that don't.",
@@ -36,8 +37,6 @@ function useObjectUrl(blob: Blob | undefined) {
   return blob && url;
 }
 
-const quiet = "rounded-full px-4 py-2.5 hover:bg-white/15 disabled:opacity-40 disabled:hover:bg-transparent";
-const main = "rounded-full bg-[#ffd84d] px-6 py-2.5 font-medium text-[#17211c] hover:bg-[#ffe27a] disabled:opacity-40";
 
 interface Cut extends CutOut {
   /** What it was cut with, to tell whether it is still up to date. */
@@ -71,7 +70,7 @@ export default function DrawingEditor({
   progress?: string;
   /** More photos are waiting after this one. */
   more?: boolean;
-  onSave: (drawing: SavedDrawing) => Promise<void>;
+  onSave: (drawing: Omit<SavedDrawing, "book">) => Promise<void>;
   onClose: () => void;
 }) {
   const saved = source instanceof File ? null : source;
@@ -218,7 +217,7 @@ export default function DrawingEditor({
   else if (prepared) hint = usable ? HINTS[prepared.status] : "Those corners cross over. Move them apart to continue.";
 
   const tabStyle = (on: boolean) =>
-    `rounded-full px-2.5 py-2 sm:px-4 disabled:opacity-40 ${on ? "bg-white/20 font-medium" : "hover:bg-white/10"}`;
+    `label rounded-full px-2.5 py-2.5 max-sm:tracking-[0.08em] sm:px-5 disabled:opacity-40 ${on ? "bg-mocha/15 text-ink" : "text-mocha hover:bg-mocha/10"}`;
 
   return (
     <dialog
@@ -228,7 +227,7 @@ export default function DrawingEditor({
         event.preventDefault();
         onClose();
       }}
-      className="m-0 h-dvh max-h-none w-screen max-w-none bg-[#17211c] text-[#f6efdf]"
+      className="m-0 h-dvh max-h-none w-screen max-w-none bg-cream text-ink"
     >
       <div className="flex h-full flex-col items-center gap-3 overflow-y-auto px-4 py-4 sm:px-7">
         <header className="flex w-full flex-wrap items-center justify-between gap-2">
@@ -239,7 +238,7 @@ export default function DrawingEditor({
                 type="button"
                 aria-pressed={tab === name}
                 disabled={busy || (name !== "crop" && (!prepared || !usable))}
-                className={`capitalize ${tabStyle(tab === name)}`}
+                className={tabStyle(tab === name)}
                 onClick={() => open(name)}
               >
                 {name}
@@ -247,7 +246,7 @@ export default function DrawingEditor({
             ))}
             {progress && <span className="pl-2 text-sm whitespace-nowrap opacity-70">{progress}</span>}
           </div>
-          <button type="button" className={`${quiet} max-sm:px-2.5`} onClick={onClose}>
+          <button type="button" className={`${quiet} max-sm:tracking-[0.08em]`} onClick={onClose}>
             {more ? "Skip" : "Cancel"}
           </button>
         </header>
@@ -258,7 +257,7 @@ export default function DrawingEditor({
           <div className="@container-size grid min-h-52 w-full flex-1 place-items-center">
             <div
               inert={busy}
-              className={`relative grid aspect-3/4 w-[min(100cqw,75cqh)] touch-none place-items-center overflow-hidden rounded-sm bg-[#f6efdf] select-none ${busy ? "opacity-60" : ""}`}
+              className={`relative grid aspect-3/4 w-[min(100cqw,75cqh)] touch-none place-items-center overflow-hidden rounded-xs bg-paper shadow-[0_12px_32px_-12px] shadow-mocha/40 select-none ${busy ? "opacity-60" : ""}`}
               onPointerDown={() => setComparing(!cleaning)}
               onPointerUp={() => setComparing(false)}
               onPointerLeave={() => setComparing(false)}
@@ -362,7 +361,7 @@ export default function DrawingEditor({
                 maxLength={60}
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
-                className="w-36 rounded-full border border-white/40 bg-transparent px-4 py-2.5 placeholder:text-[#f6efdf]/70 sm:w-48"
+                className="w-36 rounded-full border border-mocha/40 bg-transparent px-4 py-2.5 placeholder:text-ink/60 sm:w-48"
               />
               <button type="button" className={`${main} ml-2`} disabled={busy} onClick={save}>
                 {saved ? "Save" : "Add to sketchbook"}

@@ -8,15 +8,14 @@ import { BookModel } from "@/lib/book-model";
 import type { Cover } from "@/lib/covers";
 import type { Drawing } from "@/lib/drawings";
 
-const DESK = "#8b9a93";
-
 interface Props {
   drawings: Drawing[];
   position: number;
   cover: Cover;
+  title: string;
 }
 
-function Book({ drawings, position, cover }: Props) {
+function Book({ drawings, position, cover, title }: Props) {
   const invalidate = useThree((state) => state.invalidate);
   const holder = useRef<THREE.Group>(null);
   const book = useRef<BookModel | null>(null);
@@ -36,9 +35,9 @@ function Book({ drawings, position, cover }: Props) {
   }, [drawings, invalidate]);
 
   useEffect(() => {
-    book.current?.setCover(cover);
+    book.current?.setCover(cover, title);
     invalidate();
-  }, [drawings, cover, invalidate]);
+  }, [drawings, cover, title, invalidate]);
 
   useEffect(() => {
     book.current?.goTo(position);
@@ -77,7 +76,6 @@ function Framing() {
 export default function BookScene(props: Props) {
   return (
     <Canvas flat shadows="percentage" frameloop="demand" dpr={[1, 2]} camera={{ fov: 32 }}>
-      <color attach="background" args={[DESK]} />
       <ambientLight intensity={1.75} />
       <directionalLight
         position={[-4, 5, 9]}
@@ -94,7 +92,8 @@ export default function BookScene(props: Props) {
       />
       <mesh position={[0, 0, -COVER_T / 2 - 0.004]} receiveShadow>
         <planeGeometry args={[200, 200]} />
-        <meshStandardMaterial color={DESK} roughness={1} />
+        {/* Only the shadow is drawn, so the page itself is the desk. */}
+        <shadowMaterial color="#3a2a20" opacity={0.3} />
       </mesh>
       <Framing />
       <Book {...props} />

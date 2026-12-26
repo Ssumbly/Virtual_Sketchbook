@@ -1,4 +1,4 @@
-import type { SavedDrawing } from "./saved-drawings";
+import type { SavedDrawing } from "./library";
 
 export interface Drawing {
   title: string;
@@ -8,7 +8,7 @@ export interface Drawing {
   saved?: SavedDrawing;
 }
 
-/** Local demo pages (web/public/drawings is ignored by git). Replaced by saved books later. */
+/** Local demo pages (web/public/drawings is ignored by git). They open the first sketchbook. */
 export const demoDrawings: Drawing[] = [
   { title: "Spider-Man", src: "/drawings/spider-man.webp" },
   { title: "Baseball studies", src: "/drawings/baseball.webp" },

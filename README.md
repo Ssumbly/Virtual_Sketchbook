@@ -31,7 +31,7 @@ npm run dev
 The imaging API must be running too (see above) to add drawings. The site looks for it at
 http://127.0.0.1:8000; set `IMAGING_URL` to change that.
 
-Open http://localhost:3000. Turn pages with the arrow keys, a click or a swipe; Home and End jump to the covers.
+Open http://localhost:3000 and pick a sketchbook from the shelf. Turn pages with the arrow keys, a click or a swipe; Home and End jump to the covers.
 Added drawings are kept in your browser (IndexedDB), on this device only, until accounts exist.
 The demo pages are listed in `web/src/lib/drawings.ts`, with images in `web/public/drawings` (ignored by git).
 `npm test` checks the page-turn and crop geometry.

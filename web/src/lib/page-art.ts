@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { PAGE_H, PAGE_W } from "./book-math";
 
-export const PAPER = "#f6efdf";
+export const PAPER = "#fbf6ec"; // --color-paper in globals.css
 const WIDTH = 1200;
 const HEIGHT = Math.round((WIDTH * PAGE_H) / PAGE_W);
 const MARGIN = 0.055;
@@ -13,7 +13,7 @@ function canvas() {
   return { el, ctx: el.getContext("2d")! };
 }
 
-function toTexture(el: HTMLCanvasElement) {
+export function toTexture(el: HTMLCanvasElement) {
   const texture = new THREE.CanvasTexture(el);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
@@ -22,7 +22,7 @@ function toTexture(el: HTMLCanvasElement) {
 
 let paper: HTMLCanvasElement | undefined;
 
-/** Cream paper with a fine tooth. Drawn once and shared by every page. */
+/** Pale paper with a fine tooth. Drawn once and shared by every page. */
 function paperCanvas() {
   if (paper) return paper;
   const { el, ctx } = canvas();

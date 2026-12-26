@@ -1,16 +1,7 @@
-import * as THREE from "three";
 import type { Cover } from "./covers";
 
 const W = 900;
 const H = 1200;
-
-export interface CoverArt {
-  /** The front, with its decoration, and the same material left plain. */
-  front: THREE.Texture;
-  plain: THREE.Texture;
-  /** Height of the grain, for light to catch. */
-  grain: THREE.Texture;
-}
 
 function makeCanvas(width: number, height: number) {
   const el = document.createElement("canvas");
@@ -82,7 +73,7 @@ const inset = (ctx: CanvasRenderingContext2D, by: number, radius: number) => {
 };
 
 /** The spine is on the left. */
-const decorate: Record<Cover["id"], (ctx: CanvasRenderingContext2D) => void> = {
+const decorate: Record<Cover["id"], (ctx: CanvasRenderingContext2D, title: string) => void> = {
   // Nothing but the elastic that holds it shut.
   moleskine(ctx) {
     const [x, width] = [W * 0.865, 26];
@@ -98,8 +89,8 @@ const decorate: Record<Cover["id"], (ctx: CanvasRenderingContext2D) => void> = {
     for (let y = 0; y < H; y += 5) ctx.fillRect(x, y, width, 2);
   },
 
-  // Saddle stitching around the edge and a title pressed into the hide.
-  "brown-leather"(ctx) {
+  // Saddle stitching around the edge and a title in the color of the thread.
+  "brown-leather"(ctx, title) {
     ctx.lineCap = "round";
     ctx.lineWidth = 11;
     ctx.strokeStyle = "rgba(40,18,6,.45)";
@@ -110,12 +101,12 @@ const decorate: Record<Cover["id"], (ctx: CanvasRenderingContext2D) => void> = {
     ctx.strokeStyle = "#dcb98a";
     ctx.stroke();
     ctx.setLineDash([]);
-    title(ctx, 0, 2.5, "rgba(255,205,160,.35)");
-    title(ctx, 0, 0, "rgba(38,16,5,.85)");
+    drawTitle(ctx, title, 3, "rgba(30,12,3,.7)");
+    drawTitle(ctx, title, 0, "#e3c69b");
   },
 
   // Gold tooling: a double frame with a diamond in each corner, and a gilt title.
-  "maroon-leather"(ctx) {
+  "maroon-leather"(ctx, title) {
     const gold = ctx.createLinearGradient(0, 0, W, H);
     ["#c99a45", "#efd08a", "#b98634", "#e8c67a", "#c08f3c"].forEach((c, i) => gold.addColorStop(i / 4, c));
     ctx.strokeStyle = ctx.fillStyle = gold;
@@ -132,43 +123,54 @@ const decorate: Record<Cover["id"], (ctx: CanvasRenderingContext2D) => void> = {
         ctx.fill();
       }
     }
-    title(ctx, 0, 0, gold);
+    drawTitle(ctx, title, 0, gold);
   },
 };
 
-function title(ctx: CanvasRenderingContext2D, dx: number, dy: number, fill: string | CanvasGradient) {
+/** As large as fits: short titles on a line or two, long ones smaller. */
+function drawTitle(ctx: CanvasRenderingContext2D, title: string, dy: number, fill: string | CanvasGradient) {
+  const width = W * 0.68;
+  let lines: string[] = [];
+  let size = 0;
+  for (const [step, most] of [[88, 2], [68, 3], [52, 4]]) {
+    size = step;
+    ctx.font = `600 ${size}px Georgia, 'Times New Roman', serif`;
+    lines = [];
+    for (const word of title.split(/\s+/)) {
+      const longer = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
+      if (lines.length && ctx.measureText(longer).width <= width) lines[lines.length - 1] = longer;
+      else lines.push(word);
+    }
+    if (lines.length <= most && lines.every((line) => ctx.measureText(line).width <= width)) break;
+  }
   ctx.fillStyle = fill;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = "600 88px Georgia, 'Times New Roman', serif";
-  ctx.fillText("Sketchbook", W / 2 + dx, H * 0.36 + dy, W * 0.66);
+  lines.slice(0, 4).forEach((line, i, { length }) => {
+    ctx.fillText(line, W / 2, H * 0.36 + dy + (i - (length - 1) / 2) * size * 1.2, width);
+  });
 }
 
 /** Drawing a hide takes a moment, so each is only drawn once. */
-const drawn = new Map<Cover["id"], { front: HTMLCanvasElement; plain: HTMLCanvasElement; grain: HTMLCanvasElement }>();
+const hides = new Map<Cover["id"], { color: HTMLCanvasElement; bump: HTMLCanvasElement }>();
 
-export function coverArt(cover: Cover): CoverArt {
-  let art = drawn.get(cover.id);
-  if (!art) {
-    const { color, bump } = material(cover);
-    const { el, ctx } = makeCanvas(W, H);
-    ctx.drawImage(color, 0, 0, W, H);
-    // The hinge: a groove where the board bends open.
-    const groove = ctx.createLinearGradient(26, 0, 62, 0);
-    groove.addColorStop(0, "rgba(0,0,0,0)");
-    groove.addColorStop(0.5, "rgba(0,0,0,.4)");
-    groove.addColorStop(1, "rgba(255,255,255,.05)");
-    ctx.fillStyle = groove;
-    ctx.fillRect(26, 0, 36, H);
-    decorate[cover.id](ctx);
-    art = { front: el, plain: color, grain: bump };
-    drawn.set(cover.id, art);
-  }
-  const texture = (canvas: HTMLCanvasElement, color: boolean) => {
-    const result = new THREE.CanvasTexture(canvas);
-    if (color) result.colorSpace = THREE.SRGBColorSpace;
-    result.anisotropy = 8;
-    return result;
-  };
-  return { front: texture(art.front, true), plain: texture(art.plain, true), grain: texture(art.grain, false) };
+/** The undecorated cover, and the height of its grain. */
+export function coverMaterial(cover: Cover) {
+  let made = hides.get(cover.id);
+  if (!made) hides.set(cover.id, (made = material(cover)));
+  return made;
+}
+
+export function coverFront(cover: Cover, title: string): HTMLCanvasElement {
+  const { el, ctx } = makeCanvas(W, H);
+  ctx.drawImage(coverMaterial(cover).color, 0, 0, W, H);
+  // The hinge: a groove where the board bends open.
+  const groove = ctx.createLinearGradient(26, 0, 62, 0);
+  groove.addColorStop(0, "rgba(0,0,0,0)");
+  groove.addColorStop(0.5, "rgba(0,0,0,.4)");
+  groove.addColorStop(1, "rgba(255,255,255,.05)");
+  ctx.fillStyle = groove;
+  ctx.fillRect(26, 0, 36, H);
+  decorate[cover.id](ctx, title);
+  return el;
 }

@@ -2,10 +2,10 @@ import * as THREE from "three";
 import {
   bindingShade, centerShift, COVER_LIP, COVER_T, leafCurve, PAGE_H, resizeTurns, SEGMENTS, SHEET_T, spineAt, spineWidth, stepTurns,
 } from "./book-math";
-import { type CoverArt, coverArt } from "./cover-art";
+import { coverFront, coverMaterial } from "./cover-art";
 import type { Cover } from "./covers";
 import type { Drawing } from "./drawings";
-import { blankPage, drawnPage } from "./page-art";
+import { blankPage, drawnPage, toTexture } from "./page-art";
 
 const MIN_SHEETS = 8;
 const NEARBY = 2; // sheets either side of the open page that keep full-size drawings loaded
@@ -112,7 +112,7 @@ export class BookModel {
   private readonly owned: { dispose(): void }[] = [this.blank];
   private readonly pages = new Map<number, THREE.Texture | "loading">();
   private disposed = false;
-  private art: CoverArt | null = null;
+  private art: THREE.Texture[] = [];
   private readonly coverMaterials = {
     front: this.material({ bumpScale: 1.5 }),
     plain: this.material({ bumpScale: 1.5 }),
@@ -150,17 +150,18 @@ export class BookModel {
     this.loadNearby();
   }
 
-  setCover(cover: Cover) {
+  setCover(cover: Cover, title: string) {
     const old = this.art;
     const { front, plain, lining } = this.coverMaterials;
-    this.art = coverArt(cover);
-    front.map = this.art.front;
-    plain.map = this.art.plain;
-    front.bumpMap = plain.bumpMap = this.art.grain;
+    const { color, bump } = coverMaterial(cover);
+    this.art = [toTexture(coverFront(cover, title)), toTexture(color), toTexture(bump)];
+    [front.map, plain.map, front.bumpMap] = this.art;
+    this.art[2].colorSpace = THREE.NoColorSpace; // heights, not colors
+    plain.bumpMap = front.bumpMap;
     front.roughness = plain.roughness = cover.id === "moleskine" ? 0.85 : 0.65;
     front.needsUpdate = plain.needsUpdate = true;
     lining.color.set(cover.lining);
-    if (old) Object.values(old).forEach((texture) => texture.dispose());
+    old.forEach((texture) => texture.dispose());
   }
 
   goTo(position: number) {
@@ -178,7 +179,7 @@ export class BookModel {
   dispose() {
     this.disposed = true;
     this.owned.forEach((item) => item.dispose());
-    if (this.art) Object.values(this.art).forEach((texture) => texture.dispose());
+    this.art.forEach((texture) => texture.dispose());
     this.pages.forEach((page) => page !== "loading" && page.dispose());
     this.pages.clear();
   }

@@ -12,7 +12,8 @@
    - **Cleanup** (done): paper-removal strength, keep the whole sheet, and an **eraser brush** for
      fingers, their shadows, smudges and specks. Adjustable size, a restore brush to paint
      areas back, and undo. Strokes are saved separately, never burned into the original.
-   The **Style** menu picks the cover: black Moleskine, brown leather or maroon leather.
+   The homepage is a **shelf** of sketchbooks, each with its own title and cover: black Moleskine,
+   brown leather or maroon leather.
 4. **Save and organize**: accounts, private storage, saved edits, arranging pages.
 5. **Launch**: public demo book, mobile support, upload limits, deployment.
 

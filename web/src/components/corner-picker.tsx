@@ -61,11 +61,13 @@ export default function CornerPicker({
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} alt="Your photo" draggable={false} className="block max-h-[calc(100dvh-15rem)] max-w-full" />
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden className="absolute inset-0 size-full overflow-visible">
-        <path d={`M0,0H1V1H0Z M${outline}Z`} fillRule="evenodd" fill="#17211c" fillOpacity={0.55} />
+        <path d={`M0,0H1V1H0Z M${outline}Z`} fillRule="evenodd" fill="#3a2a20" fillOpacity={0.55} />
+        {/* A dark line on a light one shows up on any photo. */}
+        <polygon points={outline} fill="none" stroke="#fbf6ec" strokeWidth={5} vectorEffect="non-scaling-stroke" />
         <polygon
           points={outline}
           fill="none"
-          stroke={isUsable(corners) ? "#ffd84d" : "#ff5a4d"}
+          stroke={isUsable(corners) ? "#7b573f" : "#d0342c"}
           strokeWidth={2.5}
           vectorEffect="non-scaling-stroke"
         />
@@ -82,13 +84,13 @@ export default function CornerPicker({
           onLostPointerCapture={() => setActive(null)}
           onKeyDown={nudge(i)}
         >
-          <span className="size-5 rounded-full border-3 border-[#ffd84d] bg-[#17211c]/40 shadow group-focus-visible:ring-4 group-focus-visible:ring-white" />
+          <span className="size-5 rounded-full border-3 border-[#f1e7d8] bg-mocha shadow-md group-focus-visible:ring-4 group-focus-visible:ring-white" />
         </button>
       ))}
       {point && (
         <div
           aria-hidden
-          className="pointer-events-none absolute z-10 -translate-x-1/2 overflow-hidden rounded-full border-3 border-white bg-[#17211c] shadow-lg"
+          className="pointer-events-none absolute z-10 -translate-x-1/2 overflow-hidden rounded-full border-3 border-white bg-ink shadow-lg"
           style={{
             width: LOUPE,
             height: LOUPE,
@@ -102,8 +104,8 @@ export default function CornerPicker({
               <polygon
                 points={corners.map(([x, y]) => `${x * size.width},${y * size.height}`).join(" ")}
                 fill="none"
-                stroke="#ffd84d"
-                strokeWidth={1.5}
+                stroke="#7b573f"
+                strokeWidth={2}
                 vectorEffect="non-scaling-stroke"
               />
             </g>

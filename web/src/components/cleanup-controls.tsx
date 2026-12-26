@@ -31,19 +31,19 @@ export default function CleanupControls({
     if (draft !== null && draft !== strength) onStrength(draft);
     setDraft(null);
   };
-  const slider = "h-8 min-w-0 flex-1 accent-[#ffd84d]";
+  const slider = "h-8 min-w-0 flex-1 accent-mocha";
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-2">
       <div className="flex items-center gap-4">
-        <div role="group" aria-label="Brush" className="flex rounded-full bg-white/10 p-1">
+        <div role="group" aria-label="Brush" className="flex rounded-full bg-mocha/10 p-1">
           {(["erase", "restore"] as const).map((mode) => (
             <button
               key={mode}
               type="button"
               aria-pressed={brush.mode === mode}
               onClick={() => onBrush({ ...brush, mode })}
-              className={`rounded-full px-4 py-1.5 ${brush.mode === mode ? "bg-[#f6efdf] font-medium text-[#17211c]" : ""}`}
+              className={`rounded-full px-4 py-1.5 ${brush.mode === mode ? "bg-mocha text-paper" : ""}`}
             >
               {mode === "erase" ? "Erase" : "Restore"}
             </button>
@@ -86,7 +86,7 @@ export default function CleanupControls({
           role="switch"
           checked={wholeSheet}
           onChange={(event) => onWholeSheet(event.target.checked)}
-          className="relative h-7 w-12 cursor-pointer appearance-none rounded-full bg-white/25 transition-colors before:absolute before:top-1 before:left-1 before:size-5 before:rounded-full before:bg-white before:transition-transform checked:bg-[#ffd84d] checked:before:translate-x-5 checked:before:bg-[#17211c]"
+          className="relative h-7 w-12 cursor-pointer appearance-none rounded-full bg-mocha/30 transition-colors before:absolute before:top-1 before:left-1 before:size-5 before:rounded-full before:bg-white before:transition-transform checked:bg-mocha checked:before:translate-x-5"
         />
       </label>
     </div>

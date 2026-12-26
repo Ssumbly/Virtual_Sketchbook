@@ -127,14 +127,14 @@ export default function AdjustControls({
 
   return (
     <div className="flex w-full flex-col items-center gap-2">
-      <div className="w-full scrollbar-thin overflow-x-auto overscroll-x-contain [mask-image:linear-gradient(90deg,transparent,#000_1.5rem,#000_calc(100%-1.5rem),transparent)] [scrollbar-color:#fff5_transparent]">
+      <div className="w-full scrollbar-thin overflow-x-auto overscroll-x-contain [mask-image:linear-gradient(90deg,transparent,#000_1.5rem,#000_calc(100%-1.5rem),transparent)] [scrollbar-color:#7b573f55_transparent]">
         <div role="group" aria-label="Setting" className="mx-auto flex w-max gap-2 px-5 pb-1">
           <button
             type="button"
             onClick={onAuto}
             className="flex w-18 flex-col items-center gap-1 rounded-xl py-1 text-xs opacity-80 hover:opacity-100"
           >
-            <span className="grid size-12 place-items-center rounded-full bg-white/15">
+            <span className="grid size-12 place-items-center rounded-full bg-mocha/15">
               <svg viewBox="0 0 24 24" aria-hidden className="size-6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M4 20 14.5 9.5M12.5 7.5l4 4M17 3v4M15 5h4M7 4v3M5.5 5.5h3M19 14v3M17.5 15.5h3" />
               </svg>
@@ -153,7 +153,7 @@ export default function AdjustControls({
                   // Bring the next few into reach.
                   event.currentTarget.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
                 }}
-                className={`flex w-18 flex-col items-center gap-1 rounded-xl py-1 text-xs ${name === setting ? "" : "opacity-60 hover:opacity-100"}`}
+                className={`flex w-18 flex-col items-center gap-1 rounded-xl py-1 text-xs tracking-wide ${name === setting ? "" : "opacity-60 hover:opacity-100"}`}
               >
                 <span className="relative grid size-12 place-items-center">
                   <svg viewBox="0 0 48 48" aria-hidden className="absolute inset-0 -rotate-90" fill="none" strokeWidth="2.5">
@@ -163,7 +163,7 @@ export default function AdjustControls({
                       cy="24"
                       r="22"
                       pathLength={100}
-                      stroke="#ffd84d"
+                      stroke="var(--color-mocha)"
                       strokeDasharray={`${Math.abs(amount)} 200`}
                       strokeOpacity={amount ? 1 : 0}
                       transform={amount < 0 ? "matrix(1 0 0 -1 0 48)" : undefined}
@@ -225,8 +225,8 @@ export default function AdjustControls({
             />
           ))}
         </svg>
-        <div aria-hidden className="absolute top-1.5 left-1/2 h-9 w-0.75 -translate-x-1/2 rounded-full bg-[#ffd84d]" />
-        <div aria-hidden className="pointer-events-none absolute inset-0 bg-linear-to-r from-[#17211c] via-transparent to-[#17211c]" />
+        <div aria-hidden className="absolute top-1.5 left-1/2 h-9 w-0.75 -translate-x-1/2 rounded-full bg-mocha" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-linear-to-r from-cream via-transparent to-cream" />
       </div>
     </div>
   );

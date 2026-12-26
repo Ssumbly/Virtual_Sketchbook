@@ -73,7 +73,7 @@ export default function BrushSurface({
       {cursor && (
         <div
           aria-hidden
-          className="pointer-events-none absolute -translate-1/2 rounded-full border-2 border-white shadow-[0_0_0_1.5px_#17211c]"
+          className="pointer-events-none absolute -translate-1/2 rounded-full border-2 border-white shadow-[0_0_0_1.5px_#3a2a20]"
           style={{ left: cursor.x, top: cursor.y, width: cursor.size, height: cursor.size }}
         />
       )}
