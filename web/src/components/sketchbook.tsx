@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { positionOf, visiblePages } from "@/lib/book-math";
 import { sheetsFor } from "@/lib/book-model";
+import { useCover } from "@/lib/covers";
 import type { Drawing } from "@/lib/drawings";
 import { loadDrawings, removeDrawing, type SavedDrawing, saveDrawing } from "@/lib/saved-drawings";
 import BookScene from "./book-scene";
 import DrawingEditor from "./drawing-editor";
+import StyleMenu from "./style-menu";
 
 const SWIPE = 40; // pixels
 
@@ -27,6 +29,7 @@ const toDrawing = (saved: SavedDrawing): Drawing => ({
 });
 
 export default function Sketchbook({ demo }: { demo: Drawing[] }) {
+  const cover = useCover();
   const [added, setAdded] = useState<Drawing[]>([]);
   const drawings = useMemo(() => [...demo, ...added], [demo, added]);
   const [queue, setQueue] = useState<File[]>([]);
@@ -137,15 +140,19 @@ export default function Sketchbook({ demo }: { demo: Drawing[] }) {
   return (
     <main className="relative flex h-dvh flex-col">
       {/* Floats over the scene, so a turning page passes behind it instead of being cut off. */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-4 px-5 pt-4">
-        <h1 className="text-lg font-medium">Virtual Sketchbook</h1>
-        <button
-          type="button"
-          onClick={() => picker.current?.click()}
-          className="pointer-events-auto rounded-full bg-[#17211c] px-5 py-2.5 font-medium text-[#f6efdf] hover:bg-[#26382f] focus-visible:outline-2 focus-visible:outline-offset-2"
-        >
-          Add drawings
-        </button>
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 px-4 pt-4 sm:px-5">
+        <h1 className="font-medium whitespace-nowrap sm:text-lg">Virtual Sketchbook</h1>
+        <div className="flex items-center gap-1">
+          {/* Close the book, so the new cover can be seen. */}
+          <StyleMenu onChoose={() => setPosition(0)} />
+          <button
+            type="button"
+            onClick={() => picker.current?.click()}
+            className="pointer-events-auto rounded-full bg-[#17211c] px-3 py-2.5 font-medium whitespace-nowrap text-[#f6efdf] sm:px-5 hover:bg-[#26382f] focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            Add drawings
+          </button>
+        </div>
         <input
           ref={picker}
           type="file"
@@ -166,7 +173,7 @@ export default function Sketchbook({ demo }: { demo: Drawing[] }) {
         onPointerUp={release}
         onPointerCancel={() => (press.current = null)}
       >
-        <BookScene drawings={drawings} position={position} />
+        <BookScene drawings={drawings} position={position} cover={cover} />
       </div>
       <nav aria-label="Pages" className="flex items-center justify-center gap-4 px-4 pt-1 pb-1">
         <button type="button" className={button} aria-label="Previous page" disabled={position === 0} onClick={() => turn(-1)}>

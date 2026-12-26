@@ -1,3 +1,4 @@
+import type { Box, CutOptions } from "./cleanup";
 import type { Corners } from "./crop";
 
 const MAX_UPLOAD = 25 * 1024 * 1024; // same limit as the imaging service
@@ -10,6 +11,9 @@ export interface Prepared {
 
 export interface CutOut {
   image: Blob;
+  /** Which part of the page the image shows. */
+  box: Box;
+  wholeSheet: boolean;
   warnings: string[];
 }
 
@@ -42,19 +46,26 @@ export async function prepare(file: Blob, signal: AbortSignal): Promise<Prepared
   return { photo: blob, corners: info.corners, status: info.status };
 }
 
-export async function cutOut(photo: Blob, corners: Corners, signal: AbortSignal): Promise<CutOut> {
+export async function cutOut(
+  photo: Blob,
+  corners: Corners,
+  { strength, wholeSheet }: CutOptions,
+  signal: AbortSignal,
+): Promise<CutOut> {
   const form = new FormData();
   form.append("photo", photo, "photo.jpg");
   form.append("corners", JSON.stringify(corners));
+  form.append("strength", `${strength}`);
+  if (wholeSheet !== undefined) form.append("whole_sheet", `${wholeSheet}`);
   const { blob, info } = await send("process", form, signal);
-  return { image: blob, warnings: info.warnings };
+  return { image: blob, box: info.box, wholeSheet: info.whole_sheet, warnings: info.warnings };
 }
 
 const MAX_SIDE = 1800; // plenty for a page in the book
 
 /** Shrink a drawing to the size the book needs, and turn it by quarter turns. */
-export async function finish(image: Blob | HTMLCanvasElement, turns = 0): Promise<Blob> {
-  const bitmap = await createImageBitmap(image);
+export async function finish(image: Blob | ImageBitmap, turns = 0): Promise<Blob> {
+  const bitmap = image instanceof Blob ? await createImageBitmap(image) : image;
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
   const [w, h] = [Math.round(bitmap.width * scale), Math.round(bitmap.height * scale)];
   const canvas = document.createElement("canvas");

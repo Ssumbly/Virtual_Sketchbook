@@ -1,4 +1,5 @@
 import type { Adjustments } from "./adjust";
+import type { Box, CutOptions, Stroke } from "./cleanup";
 import type { Corners } from "./crop";
 
 // Drawings are kept in this browser (IndexedDB) until accounts and storage exist.
@@ -12,9 +13,14 @@ export interface SavedDrawing {
   photo: Blob;
   corners: Corners;
   turns: number;
-  /** Before rotating and adjusting. Missing, like `adjust`, on drawings from before Adjust. */
-  cutout?: Blob;
+  // The rest is missing on drawings saved by earlier versions.
   adjust?: Adjustments;
+  strokes?: Stroke[];
+  /** How the paper was removed, and the result before rotating, adjusting and erasing. */
+  options?: CutOptions;
+  cutout?: Blob;
+  box?: Box;
+  wholeSheet?: boolean;
   addedAt: number;
 }
 

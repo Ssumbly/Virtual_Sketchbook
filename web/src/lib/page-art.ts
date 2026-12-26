@@ -6,10 +6,10 @@ const WIDTH = 1200;
 const HEIGHT = Math.round((WIDTH * PAGE_H) / PAGE_W);
 const MARGIN = 0.055;
 
-function canvas(width = WIDTH, height = HEIGHT) {
+function canvas() {
   const el = document.createElement("canvas");
-  el.width = width;
-  el.height = height;
+  el.width = WIDTH;
+  el.height = HEIGHT;
   return { el, ctx: el.getContext("2d")! };
 }
 
@@ -50,30 +50,5 @@ export async function drawnPage(src: string): Promise<THREE.Texture> {
   const [w, h] = [image.width * scale, image.height * scale];
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(image, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h);
-  return toTexture(el);
-}
-
-/** Dark cloth with a pasted paper label. */
-export function coverArt(color: string, title: string | null) {
-  const { el, ctx } = canvas(900, 1200);
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 900, 1200);
-  for (let i = 0; i < 26000; i++) {
-    ctx.fillStyle = Math.random() < 0.5 ? "rgba(255,255,255,.035)" : "rgba(0,0,0,.07)";
-    const across = Math.random() < 0.5;
-    ctx.fillRect(Math.random() * 900, Math.random() * 1200, across ? 9 : 1.5, across ? 1.5 : 9);
-  }
-  if (title) {
-    ctx.fillStyle = PAPER;
-    ctx.fillRect(250, 250, 400, 190);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(264, 264, 372, 162);
-    ctx.fillStyle = color;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = `600 52px ${getComputedStyle(document.body).fontFamily}`;
-    ctx.fillText(title, 450, 347, 340);
-  }
   return toTexture(el);
 }

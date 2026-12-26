@@ -81,6 +81,30 @@ def test_painting_keeps_whole_sheet():
     assert result.whole_sheet and "little_bare_paper" in result.warnings
 
 
+def test_box_locates_the_art_on_the_page():
+    fake = FAKES["color_even"]
+    page = warp_page(fake.photo, fake.corners, inset=0.006)
+    result = process(fake.photo, fake.corners)
+    h, w = page.shape[:2]
+    left, top, right, bottom = result.box
+    assert result.image.shape[:2] == (round((bottom - top) * h), round((right - left) * w))
+    ink = cv2.cvtColor(page, cv2.COLOR_RGB2HSV)[..., 1] > 120  # the colored shapes
+    ys, xs = np.nonzero(ink[20:-20, 20:-20])
+    assert left * w <= xs.min() + 20 and right * w >= xs.max() + 20
+    assert top * h <= ys.min() + 20 and bottom * h >= ys.max() + 20
+    assert process(fake.photo, fake.corners, whole_sheet=True).box == [0, 0, 1, 1]
+
+
+def test_strength_decides_how_much_faint_detail_stays():
+    fake = FAKES["pencil_faint"]
+    kept = [
+        (process(fake.photo, fake.corners, strength=s, whole_sheet=False).image[..., 3] > 8).sum()
+        for s in (0.0, 0.5, 1.0)
+    ]
+    assert kept[0] > kept[1] > kept[2]
+    assert kept[2] > kept[1] / 2  # the drawing itself must survive the strongest setting
+
+
 def test_blank_page_is_reported():
     page = np.full((900, 700, 3), 230, np.uint8)
     assert "no_artwork_found" in process(page).warnings

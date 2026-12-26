@@ -45,6 +45,7 @@ class Detection:
 @dataclass
 class Result:
     image: np.ndarray  # RGBA
+    box: list[float]  # the part of the flattened page shown: left, top, right, bottom, 0..1
     corners: np.ndarray
     confidence: float
     paper_share: float | None  # None when the sheet was kept whole
@@ -393,8 +394,15 @@ def cut_out(
     grain = float(np.percentile(ink[on_paper], 90)) if on_paper.sum() > 500 else 0.03
     grain = min(max(grain, 0.012), 0.08)
 
-    gain = 0.6 + 1.8 * float(np.clip(strength, 0, 1))
-    lo, hi = grain * gain, grain * gain * 2.2 + 0.01
+    # From keeping nearly every mark (0) to dropping pencil lines beside ink (1).
+    usual = grain * 1.5
+    lo = usual * 8 ** (2 * float(np.clip(strength, 0, 1)) - 1)
+    if lo > usual:
+        # Stay well below the drawing's own dark marks, or a pencil drawing would vanish.
+        marks = ink[ink > usual * 2.2 + 0.01]
+        if marks.size:
+            lo = min(lo, max(usual, float(np.percentile(marks, 90)) * 0.25))
+    hi = lo * 2.2 + 0.01
 
     # Real marks are strong somewhere; drop isolated specks, keep faint edges near marks.
     strong = (ink > hi).astype(np.uint8)
@@ -418,16 +426,17 @@ def cut_out(
     return np.round(rgba.clip(0, 1) * 255).astype(np.uint8)
 
 
-def crop_to_art(rgba: np.ndarray, padding: float = 0.02) -> np.ndarray | None:
-    """Trim empty space. Returns None if there is no artwork."""
+def crop_to_art(rgba: np.ndarray, padding: float = 0.02) -> tuple[np.ndarray, list[float]] | None:
+    """Trim empty space. Returns the art and its box, or None if there is no artwork."""
     mask = rgba[..., 3] > 8
     if not mask.any():
         return None
     rows, cols = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
     pad = round(max(rgba.shape[:2]) * padding)
-    return rgba[
-        max(rows[0] - pad, 0) : rows[-1] + pad + 1, max(cols[0] - pad, 0) : cols[-1] + pad + 1
-    ]
+    h, w = mask.shape
+    top, bottom = max(int(rows[0]) - pad, 0), min(int(rows[-1]) + pad + 1, h)
+    left, right = max(int(cols[0]) - pad, 0), min(int(cols[-1]) + pad + 1, w)
+    return rgba[top:bottom, left:right], [left / w, top / h, right / w, bottom / h]
 
 
 # --- Everything together -----------------------------------------------------------
@@ -467,10 +476,10 @@ def process(
         else:
             art = crop_to_art(cut_out(page, paper, mask, strength))
             if art is not None:
-                return Result(art, corners, confidence, share, False, warnings)
+                return Result(*art, corners, confidence, share, False, warnings)
             warnings.append("no_artwork_found")
     opaque = np.dstack([page, np.full(page.shape[:2], 255, np.uint8)])
-    return Result(opaque, corners, confidence, share, True, warnings)
+    return Result(opaque, [0.0, 0.0, 1.0, 1.0], corners, confidence, share, True, warnings)
 
 
 def encode_png(rgba: np.ndarray) -> bytes:

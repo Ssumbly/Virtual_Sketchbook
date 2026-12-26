@@ -2,11 +2,11 @@ import * as THREE from "three";
 import {
   bindingShade, centerShift, COVER_LIP, COVER_T, leafCurve, PAGE_H, resizeTurns, SEGMENTS, SHEET_T, spineAt, spineWidth, stepTurns,
 } from "./book-math";
+import { type CoverArt, coverArt } from "./cover-art";
+import type { Cover } from "./covers";
 import type { Drawing } from "./drawings";
-import { blankPage, coverArt, drawnPage } from "./page-art";
+import { blankPage, drawnPage } from "./page-art";
 
-const COVER = "#26382f";
-const ENDPAPER = "#cfc4a8";
 const MIN_SHEETS = 8;
 const NEARBY = 2; // sheets either side of the open page that keep full-size drawings loaded
 const COLS = SEGMENTS + 1;
@@ -112,6 +112,12 @@ export class BookModel {
   private readonly owned: { dispose(): void }[] = [this.blank];
   private readonly pages = new Map<number, THREE.Texture | "loading">();
   private disposed = false;
+  private art: CoverArt | null = null;
+  private readonly coverMaterials = {
+    front: this.material({ bumpScale: 1.5 }),
+    plain: this.material({ bumpScale: 1.5 }),
+    lining: this.material({}),
+  };
 
   /** `onChange` is called when something loads and the scene should be drawn again. */
   constructor(
@@ -124,14 +130,12 @@ export class BookModel {
     this.turns = resizeTurns(from, this.sheets + 2);
     this.position = this.turns.filter((turn) => turn > 0.5).length;
 
-    const cloth = this.material({ map: this.own(coverArt(COVER, null)), roughness: 0.85 });
-    const label = this.material({ map: this.own(coverArt(COVER, "Sketchbook")), roughness: 0.85 });
-    const lining = this.material({ color: ENDPAPER });
+    const { front, plain, lining } = this.coverMaterials;
     const edge = this.material({ color: "#e3dac4" });
     const coverH = PAGE_H + 2 * COVER_LIP;
     this.leaves = this.turns.map((_, i) => {
-      if (i === 0) return new Leaf(coverH, COVER_T, [label, lining, cloth], false);
-      if (i === this.sheets + 1) return new Leaf(coverH, COVER_T, [lining, cloth, cloth], false);
+      if (i === 0) return new Leaf(coverH, COVER_T, [front, lining, plain], false);
+      if (i === this.sheets + 1) return new Leaf(coverH, COVER_T, [lining, plain, plain], false);
       const faces = [0, 1].map(() => this.material({ map: this.blank, vertexColors: true }));
       return new Leaf(PAGE_H, SHEET_T, [...faces, edge], true);
     });
@@ -139,11 +143,24 @@ export class BookModel {
 
     const box = this.own(new THREE.BoxGeometry(spineWidth(this.sheets) + COVER_T * 0.9, coverH, COVER_T * 0.9));
     // The box's fifth side faces the pages.
-    this.spine = new THREE.Mesh(box, [cloth, cloth, cloth, cloth, cloth, lining]);
+    this.spine = new THREE.Mesh(box, [plain, plain, plain, plain, plain, lining]);
     this.spine.castShadow = this.spine.receiveShadow = true;
     this.group.add(this.spine, ...this.leaves.map((leaf) => leaf.mesh));
     this.shape();
     this.loadNearby();
+  }
+
+  setCover(cover: Cover) {
+    const old = this.art;
+    const { front, plain, lining } = this.coverMaterials;
+    this.art = coverArt(cover);
+    front.map = this.art.front;
+    plain.map = this.art.plain;
+    front.bumpMap = plain.bumpMap = this.art.grain;
+    front.roughness = plain.roughness = cover.id === "moleskine" ? 0.85 : 0.65;
+    front.needsUpdate = plain.needsUpdate = true;
+    lining.color.set(cover.lining);
+    if (old) Object.values(old).forEach((texture) => texture.dispose());
   }
 
   goTo(position: number) {
@@ -161,6 +178,7 @@ export class BookModel {
   dispose() {
     this.disposed = true;
     this.owned.forEach((item) => item.dispose());
+    if (this.art) Object.values(this.art).forEach((texture) => texture.dispose());
     this.pages.forEach((page) => page !== "loading" && page.dispose());
     this.pages.clear();
   }

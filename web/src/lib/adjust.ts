@@ -1,3 +1,5 @@
+import { type Box, paintMask, type Stroke } from "./cleanup";
+
 /** Each setting runs from -100 to 100; 0 leaves the drawing as it is. */
 export interface Adjustments {
   exposure: number;
@@ -29,6 +31,8 @@ in vec2 uv;
 out vec4 result;
 uniform sampler2D image;
 uniform vec4 settings; // exposure, contrast, saturation, warmth from -1 to 1
+uniform sampler2D mask; // clear where the eraser has been
+uniform float ghost; // how strongly erased parts still show, to find what to restore
 uniform bool sheet; // the whole sheet was kept, so there is no paper to protect
 
 const float PIVOT = 0.8; // high, so contrast strengthens pencil lines instead of fading them
@@ -58,16 +62,16 @@ void main() {
   c = clamp(c * mix(vec3(1.0), warm, sheet ? 1.0 : smoothstep(0.0, 0.2, ink)), 0.0, 1.0);
 
   float alpha = sheet ? source.a : 1.0 - darkest(c);
-  result = vec4(c - (1.0 - alpha), alpha);
+  result = vec4(c - (1.0 - alpha), alpha) * max(texture(mask, uv).a, ghost);
 }`;
 
 /** Draws an adjusted image on a canvas, fast enough to follow a finger. */
 export class AdjustRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
+  private readonly mask = document.createElement("canvas");
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    // The buffer is kept so the canvas can be read when saving.
     const gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true, antialias: false });
     if (!gl) throw new Error("WebGL 2 is not available");
     this.gl = gl;
@@ -89,9 +93,15 @@ export class AdjustRenderer {
     gl.enableVertexAttribArray(corner);
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
 
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, name, gl.NEAREST);
-    for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.CLAMP_TO_EDGE);
+    ["image", "mask"].forEach((name, unit) => {
+      gl.uniform1i(gl.getUniformLocation(this.program, name), unit);
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      // The mask is half size, so smoothing it also gives the brush a soft edge.
+      const filter = name === "mask" ? gl.LINEAR : gl.NEAREST;
+      for (const key of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, key, filter);
+      for (const key of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, key, gl.CLAMP_TO_EDGE);
+    });
   }
 
   /** `bitmap` must have premultiplied alpha. */
@@ -99,17 +109,50 @@ export class AdjustRenderer {
     const { gl } = this;
     this.canvas.width = bitmap.width;
     this.canvas.height = bitmap.height;
+    this.mask.width = Math.ceil(bitmap.width / 2);
+    this.mask.height = Math.ceil(bitmap.height / 2);
     gl.viewport(0, 0, bitmap.width, bitmap.height);
+    gl.activeTexture(gl.TEXTURE0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
     gl.uniform1i(gl.getUniformLocation(this.program, "sheet"), Number(isSheet(bitmap)));
   }
 
-  draw({ exposure, contrast, saturation, warmth }: Adjustments) {
+  /** Call after `load`, and whenever the strokes change. */
+  erase(strokes: Stroke[], box: Box) {
     const { gl } = this;
+    paintMask(this.mask, strokes, box);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.mask);
+  }
+
+  draw({ exposure, contrast, saturation, warmth }: Adjustments, ghost = 0) {
+    const { gl } = this;
+    gl.uniform1f(gl.getUniformLocation(this.program, "ghost"), ghost);
     const settings = gl.getUniformLocation(this.program, "settings");
     gl.uniform4f(settings, exposure / 100, contrast / 100, saturation / 100, warmth / 100);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
+
+  /** Free the graphics memory now; browsers allow only a few of these at a time. */
+  release() {
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+}
+
+export const decode = (image: Blob) => createImageBitmap(image, { premultiplyAlpha: "premultiply" });
+
+/** Draw the finished drawing at full size, separately from whatever the preview is showing. */
+export async function render(image: Blob, adjust: Adjustments, strokes: Stroke[], box: Box) {
+  const bitmap = await decode(image);
+  const canvas = document.createElement("canvas");
+  const renderer = new AdjustRenderer(canvas);
+  renderer.load(bitmap);
+  renderer.erase(strokes, box);
+  renderer.draw(adjust);
+  bitmap.close();
+  const copy = await createImageBitmap(canvas);
+  renderer.release();
+  return copy;
 }
 
 /** A cut-out always has see-through paper somewhere; a sheet that was kept whole has none. */

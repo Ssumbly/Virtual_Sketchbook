@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type Adjustments, isAdjusted, UNADJUSTED } from "@/lib/adjust";
+import { type Adjustments, isAdjusted, render, UNADJUSTED } from "@/lib/adjust";
+import { type CutOptions, DEFAULT_CUT, moveStrokes, type Stroke } from "@/lib/cleanup";
 import { type Corners, FULL_PHOTO, isUsable } from "@/lib/crop";
-import { cutOut, finish, ImagingError, prepare, type Prepared } from "@/lib/imaging";
+import { cutOut, type CutOut, finish, ImagingError, prepare, type Prepared } from "@/lib/imaging";
 import type { SavedDrawing } from "@/lib/saved-drawings";
 import AdjustControls from "./adjust-controls";
 import AdjustedImage from "./adjusted-image";
+import BrushSurface from "./brush-surface";
+import CleanupControls, { type Brush } from "./cleanup-controls";
 import CornerPicker from "./corner-picker";
 
 const HINTS: Record<Prepared["status"], string> = {
@@ -36,19 +39,27 @@ function useObjectUrl(blob: Blob | undefined) {
 const quiet = "rounded-full px-4 py-2.5 hover:bg-white/15 disabled:opacity-40 disabled:hover:bg-transparent";
 const main = "rounded-full bg-[#ffd84d] px-6 py-2.5 font-medium text-[#17211c] hover:bg-[#ffe27a] disabled:opacity-40";
 
-interface Cut {
-  image: Blob;
-  /** The corners it was cut with, to tell whether it is still up to date. */
+interface Cut extends CutOut {
+  /** What it was cut with, to tell whether it is still up to date. */
   corners: Corners;
-  notes: string[];
+  options: CutOptions;
 }
 
-async function cutPage(photo: Blob, corners: Corners, signal: AbortSignal): Promise<Cut> {
-  const { image, warnings } = await cutOut(photo, corners, signal);
-  return { image: await finish(image), corners, notes: warnings.flatMap((warning) => NOTES[warning] ?? []) };
+interface Edits {
+  adjust: Adjustments;
+  strokes: Stroke[];
 }
 
-/** Crop and adjust one drawing: a new photo, or one already in the book. */
+type Tab = "crop" | "adjust" | "cleanup";
+
+/** The cut-out kept with a drawing, unless an earlier version saved it without the details. */
+function savedCut(saved: SavedDrawing | null): Cut | undefined {
+  if (!saved?.cutout || !saved.box || !saved.options) return undefined;
+  const { cutout: image, box, options, corners, wholeSheet = false } = saved;
+  return { image, box, options, corners, wholeSheet, warnings: [] };
+}
+
+/** Crop, adjust and clean up one drawing: a new photo, or one already in the book. */
 export default function DrawingEditor({
   source,
   progress = "",
@@ -72,17 +83,20 @@ export default function DrawingEditor({
     saved ? { photo: saved.photo, corners: saved.corners, status: "found" } : undefined,
   );
   const [corners, setCorners] = useState<Corners>(saved?.corners ?? FULL_PHOTO);
-  const [cut, setCut] = useState<Cut | undefined>(
-    saved?.cutout && { image: saved.cutout, corners: saved.corners, notes: [] },
-  );
-  const [tab, setTab] = useState<"crop" | "adjust">(saved?.cutout ? "adjust" : "crop");
-  const [adjust, setAdjust] = useState<Adjustments>(saved?.adjust ?? UNADJUSTED);
-  const [history, setHistory] = useState<Adjustments[]>([]);
-  const [ready, setReady] = useState(false);
+  const [cut, setCut] = useState<Cut | undefined>(() => savedCut(saved));
+  const [options, setOptions] = useState<CutOptions>(saved?.options ?? DEFAULT_CUT);
+  const [tab, setTab] = useState<Tab>(cut ? "adjust" : "crop");
+  const [edits, setEdits] = useState<Edits>({
+    adjust: saved?.adjust ?? UNADJUSTED,
+    strokes: saved?.strokes ?? [],
+  });
+  const [history, setHistory] = useState<Edits[]>([]);
+  const [brush, setBrush] = useState<Brush>({ mode: "erase", size: 0.06 });
   const [comparing, setComparing] = useState(false);
   const [turns, setTurns] = useState(saved?.turns ?? 0);
   const [title, setTitle] = useState(saved?.title ?? "");
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const photoUrl = useObjectUrl(prepared?.photo);
 
@@ -106,56 +120,86 @@ export default function DrawingEditor({
     return () => control.abort();
   }, [source, attempt]);
 
-  const openAdjust = async () => {
-    setError(undefined);
-    if (cut?.corners === corners) return setTab("adjust");
+  /** Remove the paper with the current corners. Returns false if that failed or was overtaken. */
+  const recut = async (next: CutOptions) => {
+    work.current?.abort();
     const control = (work.current = new AbortController());
+    setOptions(next);
+    setError(undefined);
     setBusy(true);
     try {
-      const next = await cutPage(prepared!.photo, corners, control.signal);
-      if (control.signal.aborted) return;
-      setCut(next);
-      setTab("adjust");
+      const result = await cutOut(prepared!.photo, corners, next, control.signal);
+      const image = await finish(result.image);
+      if (control.signal.aborted) return false;
+      if (cut && cut.corners !== corners) {
+        const follow = (old: Edits) => ({ ...old, strokes: moveStrokes(old.strokes, cut.corners, corners) });
+        setEdits(follow);
+        setHistory((past) => past.map(follow));
+      }
+      setCut({ ...result, image, corners, options: next });
+      setBusy(false);
+      return true;
     } catch (reason) {
-      if (!control.signal.aborted) setError(message(reason));
+      if (control.signal.aborted) return false;
+      setError(message(reason));
+      if (cut) setOptions(cut.options);
+      setBusy(false);
+      return false;
     }
-    setBusy(false);
   };
 
-  const remember = () => setHistory((past) => [...past, adjust]);
+  const open = async (next: Tab) => {
+    setError(undefined);
+    if (next === "crop" || cut?.corners === corners || (await recut(options))) setTab(next);
+  };
+
+  const remember = () => setHistory((past) => [...past, edits]);
 
   const save = async () => {
     setBusy(true);
+    setSaving(true);
     setError(undefined);
     try {
       await onSave({
         id: saved?.id ?? crypto.randomUUID(),
         title: title.trim() || "Untitled",
-        image: await finish(canvas.current!, turns),
+        image: await finish(await render(cut!.image, edits.adjust, edits.strokes, cut!.box), turns),
         photo: prepared!.photo,
         corners,
         turns,
+        ...edits,
+        options: cut!.options,
         cutout: cut!.image,
-        adjust,
+        box: cut!.box,
+        wholeSheet: cut!.wholeSheet,
         addedAt: saved?.addedAt ?? Date.now(),
       });
     } catch (reason) {
       console.error(reason);
       setError("Couldn't save the drawing. This browser may be out of space or in private mode.");
       setBusy(false);
+      setSaving(false);
     }
   };
 
-  const adjusting = tab === "adjust" && cut;
+  const editing = tab !== "crop" && cut;
+  const cleaning = tab === "cleanup";
+  const note = cut?.warnings.flatMap((warning) => NOTES[warning] ?? [])[0];
   const usable = isUsable(corners);
   let hint = "Finding your page…";
   if (error) hint = error;
-  else if (busy) hint = adjusting ? "Saving…" : "Removing the paper…";
-  else if (adjusting) hint = cut.notes[0] ?? "Pick a setting and slide the dial. Hold the drawing to see it before your changes.";
+  else if (busy) hint = saving ? "Saving…" : "Removing the paper…";
+  else if (editing && note) hint = note;
+  else if (cleaning)
+    hint =
+      brush.mode === "erase"
+        ? "Paint over anything that isn't part of your drawing."
+        : "Paint over the faded parts to bring them back.";
+  else if (editing) hint = "Pick a setting and slide the dial. Hold the drawing to see it before your changes.";
   else if (prepared) hint = usable ? HINTS[prepared.status] : "Those corners cross over. Move them apart to continue.";
 
   const tabStyle = (on: boolean) =>
-    `rounded-full px-4 py-2 disabled:opacity-40 ${on ? "bg-white/20 font-medium" : "hover:bg-white/10"}`;
+    `rounded-full px-2.5 py-2 sm:px-4 disabled:opacity-40 ${on ? "bg-white/20 font-medium" : "hover:bg-white/10"}`;
 
   return (
     <dialog
@@ -167,35 +211,36 @@ export default function DrawingEditor({
       }}
       className="m-0 h-dvh max-h-none w-screen max-w-none bg-[#17211c] text-[#f6efdf]"
     >
-      <div className="flex h-full flex-col items-center gap-3 overflow-y-auto px-7 py-4">
+      <div className="flex h-full flex-col items-center gap-3 overflow-y-auto px-4 py-4 sm:px-7">
         <header className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1">
-            <button type="button" aria-pressed={!adjusting} disabled={busy} className={tabStyle(!adjusting)} onClick={() => setTab("crop")}>
-              Crop
-            </button>
-            <button
-              type="button"
-              aria-pressed={!!adjusting}
-              disabled={busy || !prepared || !usable}
-              className={tabStyle(!!adjusting)}
-              onClick={openAdjust}
-            >
-              Adjust
-            </button>
+            {(["crop", "adjust", "cleanup"] as const).map((name) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={tab === name}
+                disabled={busy || (name !== "crop" && (!prepared || !usable))}
+                className={`capitalize ${tabStyle(tab === name)}`}
+                onClick={() => open(name)}
+              >
+                {name}
+              </button>
+            ))}
             {progress && <span className="pl-2 text-sm whitespace-nowrap opacity-70">{progress}</span>}
           </div>
-          <button type="button" className={quiet} onClick={onClose}>
+          <button type="button" className={`${quiet} max-sm:px-2.5`} onClick={onClose}>
             {more ? "Skip" : "Cancel"}
           </button>
         </header>
         <p role="status" className="min-h-12 max-w-prose text-center text-balance">
           {hint}
         </p>
-        {adjusting ? (
+        {editing ? (
           <div className="@container-size grid min-h-52 w-full flex-1 place-items-center">
             <div
-              className="grid aspect-3/4 w-[min(100cqw,75cqh)] touch-none place-items-center overflow-hidden rounded-sm bg-[#f6efdf] select-none"
-              onPointerDown={() => setComparing(true)}
+              inert={busy}
+              className={`relative grid aspect-3/4 w-[min(100cqw,75cqh)] touch-none place-items-center overflow-hidden rounded-sm bg-[#f6efdf] select-none ${busy ? "opacity-60" : ""}`}
+              onPointerDown={() => setComparing(!cleaning)}
               onPointerUp={() => setComparing(false)}
               onPointerLeave={() => setComparing(false)}
               onPointerCancel={() => setComparing(false)}
@@ -205,9 +250,11 @@ export default function DrawingEditor({
               <div className="@container-size relative h-[91.75%] w-[89%]">
                 <AdjustedImage
                   image={cut.image}
-                  adjust={comparing ? UNADJUSTED : adjust}
+                  box={cut.box}
+                  adjust={comparing ? UNADJUSTED : edits.adjust}
+                  strokes={edits.strokes}
+                  ghost={cleaning && brush.mode === "restore"}
                   canvas={canvas}
-                  onReady={setReady}
                   onError={(reason) => setError(message(reason))}
                   className="absolute top-1/2 left-1/2 max-w-none object-contain"
                   style={{
@@ -217,6 +264,19 @@ export default function DrawingEditor({
                   }}
                 />
               </div>
+              {cleaning && (
+                <BrushSurface
+                  canvas={canvas}
+                  turns={turns}
+                  box={cut.box}
+                  brush={brush}
+                  onStart={(stroke) => {
+                    remember();
+                    setEdits((old) => ({ ...old, strokes: [...old.strokes, stroke] }));
+                  }}
+                  onStroke={(stroke) => setEdits((old) => ({ ...old, strokes: [...old.strokes.slice(0, -1), stroke] }))}
+                />
+              )}
             </div>
           </div>
         ) : (
@@ -228,20 +288,35 @@ export default function DrawingEditor({
             )}
           </div>
         )}
-        {adjusting && (
-          <div inert={busy} className="w-full">
-            <AdjustControls adjust={adjust} onStart={remember} onChange={setAdjust} />
+        {editing && (
+          <div inert={saving} className="w-full">
+            {cleaning ? (
+              <CleanupControls
+                brush={brush}
+                onBrush={setBrush}
+                strength={options.strength}
+                onStrength={(strength) => recut({ ...options, strength })}
+                wholeSheet={options.wholeSheet ?? cut.wholeSheet}
+                onWholeSheet={(wholeSheet) => recut({ ...options, wholeSheet })}
+              />
+            ) : (
+              <AdjustControls
+                adjust={edits.adjust}
+                onStart={remember}
+                onChange={(adjust) => setEdits((old) => ({ ...old, adjust }))}
+              />
+            )}
           </div>
         )}
         <footer className="flex flex-wrap items-center justify-center gap-x-1 gap-y-2">
-          {adjusting ? (
+          {editing ? (
             <>
               <button
                 type="button"
                 className={quiet}
                 disabled={busy || !history.length}
                 onClick={() => {
-                  setAdjust(history[history.length - 1]);
+                  setEdits(history[history.length - 1]);
                   setHistory(history.slice(0, -1));
                 }}
               >
@@ -250,13 +325,13 @@ export default function DrawingEditor({
               <button
                 type="button"
                 className={quiet}
-                disabled={busy || !isAdjusted(adjust)}
+                disabled={busy || (cleaning ? !edits.strokes.length : !isAdjusted(edits.adjust))}
                 onClick={() => {
                   remember();
-                  setAdjust(UNADJUSTED);
+                  setEdits(cleaning ? { ...edits, strokes: [] } : { ...edits, adjust: UNADJUSTED });
                 }}
               >
-                Reset all
+                {cleaning ? "Clear brush" : "Reset all"}
               </button>
               <button type="button" className={quiet} disabled={busy} onClick={() => setTurns((turns + 1) % 4)}>
                 Rotate
@@ -269,7 +344,7 @@ export default function DrawingEditor({
                 onChange={(event) => setTitle(event.target.value)}
                 className="w-36 rounded-full border border-white/40 bg-transparent px-4 py-2.5 placeholder:text-[#f6efdf]/70 sm:w-48"
               />
-              <button type="button" className={`${main} ml-2`} disabled={busy || !ready} onClick={save}>
+              <button type="button" className={`${main} ml-2`} disabled={busy} onClick={save}>
                 {saved ? "Save" : "Add to sketchbook"}
               </button>
             </>
@@ -283,7 +358,7 @@ export default function DrawingEditor({
                   Reset corners
                 </button>
               )}
-              <button type="button" className={main} disabled={busy || !usable} onClick={openAdjust}>
+              <button type="button" className={main} disabled={busy || !usable} onClick={() => open("adjust")}>
                 Continue
               </button>
             </>

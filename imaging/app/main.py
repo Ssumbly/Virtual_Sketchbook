@@ -83,6 +83,7 @@ def process_photo(
     info = {
         "width": result.image.shape[1],
         "height": result.image.shape[0],
+        "box": result.box,
         "corners": result.corners.tolist(),
         "confidence": result.confidence,
         "paper_share": result.paper_share,

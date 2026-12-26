@@ -5,11 +5,18 @@ import { useEffect, useRef } from "react";
 import type * as THREE from "three";
 import { COVER_LIP, COVER_T, PAGE_H, PAGE_W } from "@/lib/book-math";
 import { BookModel } from "@/lib/book-model";
+import type { Cover } from "@/lib/covers";
 import type { Drawing } from "@/lib/drawings";
 
 const DESK = "#8b9a93";
 
-function Book({ drawings, position }: { drawings: Drawing[]; position: number }) {
+interface Props {
+  drawings: Drawing[];
+  position: number;
+  cover: Cover;
+}
+
+function Book({ drawings, position, cover }: Props) {
   const invalidate = useThree((state) => state.invalidate);
   const holder = useRef<THREE.Group>(null);
   const book = useRef<BookModel | null>(null);
@@ -27,6 +34,11 @@ function Book({ drawings, position }: { drawings: Drawing[]; position: number })
       model.dispose();
     };
   }, [drawings, invalidate]);
+
+  useEffect(() => {
+    book.current?.setCover(cover);
+    invalidate();
+  }, [drawings, cover, invalidate]);
 
   useEffect(() => {
     book.current?.goTo(position);
@@ -62,7 +74,7 @@ function Framing() {
   return null;
 }
 
-export default function BookScene(props: { drawings: Drawing[]; position: number }) {
+export default function BookScene(props: Props) {
   return (
     <Canvas flat shadows="percentage" frameloop="demand" dpr={[1, 2]} camera={{ fov: 32 }}>
       <color attach="background" args={[DESK]} />
