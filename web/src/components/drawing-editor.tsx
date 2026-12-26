@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type Adjustments, isAdjusted, render, UNADJUSTED } from "@/lib/adjust";
+import { type Adjustments, isAdjusted, render, SETTINGS, suggest, UNADJUSTED } from "@/lib/adjust";
 import { type CutOptions, DEFAULT_CUT, moveStrokes, type Stroke } from "@/lib/cleanup";
 import { type Corners, FULL_PHOTO, isUsable } from "@/lib/crop";
 import { cutOut, type CutOut, finish, ImagingError, prepare, type Prepared } from "@/lib/imaging";
@@ -87,11 +87,12 @@ export default function DrawingEditor({
   const [options, setOptions] = useState<CutOptions>(saved?.options ?? DEFAULT_CUT);
   const [tab, setTab] = useState<Tab>(cut ? "adjust" : "crop");
   const [edits, setEdits] = useState<Edits>({
-    adjust: saved?.adjust ?? UNADJUSTED,
+    adjust: { ...UNADJUSTED, ...saved?.adjust }, // earlier versions had fewer settings
     strokes: saved?.strokes ?? [],
   });
   const [history, setHistory] = useState<Edits[]>([]);
   const [brush, setBrush] = useState<Brush>({ mode: "erase", size: 0.06 });
+  const [balanced, setBalanced] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [turns, setTurns] = useState(saved?.turns ?? 0);
   const [title, setTitle] = useState(saved?.title ?? "");
@@ -150,10 +151,27 @@ export default function DrawingEditor({
 
   const open = async (next: Tab) => {
     setError(undefined);
+    setBalanced(false);
     if (next === "crop" || cut?.corners === corners || (await recut(options))) setTab(next);
   };
 
-  const remember = () => setHistory((past) => [...past, edits]);
+  const remember = () => {
+    setBalanced(false);
+    setHistory((past) => [...past, edits]);
+  };
+
+  const auto = async () => {
+    try {
+      const adjust = await suggest(cut!.image, edits.strokes, cut!.box);
+      if (SETTINGS.some((key) => adjust[key] !== edits.adjust[key])) {
+        remember();
+        setEdits((old) => ({ ...old, adjust }));
+      }
+      setBalanced(!isAdjusted(adjust));
+    } catch (reason) {
+      setError(message(reason));
+    }
+  };
 
   const save = async () => {
     setBusy(true);
@@ -195,6 +213,7 @@ export default function DrawingEditor({
       brush.mode === "erase"
         ? "Paint over anything that isn't part of your drawing."
         : "Paint over the faded parts to bring them back.";
+  else if (editing && balanced) hint = "This drawing already looks balanced, so Auto left it as it was.";
   else if (editing) hint = "Pick a setting and slide the dial. Hold the drawing to see it before your changes.";
   else if (prepared) hint = usable ? HINTS[prepared.status] : "Those corners cross over. Move them apart to continue.";
 
@@ -304,6 +323,7 @@ export default function DrawingEditor({
                 adjust={edits.adjust}
                 onStart={remember}
                 onChange={(adjust) => setEdits((old) => ({ ...old, adjust }))}
+                onAuto={auto}
               />
             )}
           </div>

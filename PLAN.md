@@ -2,11 +2,11 @@
 
 1. **Image pipeline** (first version done): find the page, flatten it, remove the paper, crop.
 2. **3D sketchbook** (first version done): pages that bend as they turn; arrow keys, click and swipe.
-3. **Connect them** (in progress: upload, Crop, Cleanup and the first four Adjust settings work): upload, edit, then see the drawing in the book, all running locally.
+3. **Connect them** (works: upload, Crop, Adjust and Cleanup; only straightening is left): upload, edit, then see the drawing in the book, all running locally.
    The editor works like iOS Photos: live preview on the page's paper, hold to see the original,
    undo, reset, and settings saved so every edit can be changed later. Three tabs:
-   - **Adjust**: exposure, contrast, saturation and warmth (done); then brightness, highlights,
-     shadows, black point, vibrance, tint, sharpness and Auto.
+   - **Adjust** (done): exposure, brightness, highlights, shadows, contrast, black point,
+     saturation, vibrance, warmth, tint, sharpness, and Auto.
    - **Crop**: drag the corners, rotate, straighten. Opens first when the pipeline returns
      `page_not_found` or `check_corners`, such as for pages that run off the photo.
    - **Cleanup** (done): paper-removal strength, keep the whole sheet, and an **eraser brush** for
